@@ -267,10 +267,26 @@ describe('MCP tools', () => {
     ]);
     const posts = planka.requests.filter((r) => r.method === 'POST');
     expect(posts[0]).toMatchObject({ path: '/api/projects/10/boards', body: { name: 'Garden', position: 131072 + 65536 } });
-    expect(posts.slice(1).map((r) => r.body.position)).toEqual([65536, 131072, 196608]);
+    expect(posts.filter((r) => r.path.endsWith('/lists')).map((r) => r.body.position)).toEqual([65536, 131072, 196608]);
 
     const board = await call('get_board', { boardId: res.board.id });
     expect(board.lists.map((l: { name: string }) => l.name)).toEqual(['To Do', 'Doing', 'Done']);
+  });
+
+  it('create_board adds the other project managers as editors and reports failures', async () => {
+    const res = await call('create_board', { projectId: '10', name: 'Family', lists: [] });
+    expect(res.editorsAdded).toEqual(['Alex Owner (@alex)']);
+    expect(res.editorsNotAdded).toEqual([{ user: 'Gone User (@gone)', reason: expect.stringMatching(/404/) }]);
+    const memberPosts = planka.requests.filter((r) => r.path === `/api/boards/${res.board.id}/board-memberships`);
+    // The creator (user 1) is already a member, so only users 2 and 3 are tried.
+    expect(memberPosts.map((r) => r.body)).toEqual([
+      { userId: '2', role: 'editor' },
+      { userId: '3', role: 'editor' },
+    ]);
+    expect(planka.db.boardMemberships.filter((bm) => bm.boardId === res.board.id).map((bm) => [bm.userId, bm.role])).toEqual([
+      ['1', 'editor'],
+      ['2', 'editor'],
+    ]);
   });
 
   it('create_board can make an empty board', async () => {

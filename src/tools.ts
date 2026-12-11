@@ -6,7 +6,7 @@ import { PlankaError, type PlankaClient } from './planka/client.js';
 import { appendPositions, positionFor, POSITION_GAP } from './planka/positions.js';
 import type { BoardIncluded, Id, Label, List } from './planka/types.js';
 import { FINITE_LIST_TYPES, LABEL_COLORS } from './planka/types.js';
-import { cardUrl, describeCard, labelName, summarizeBoard } from './planka/views.js';
+import { cardUrl, describeCard, labelName, summarizeBoard, userName } from './planka/views.js';
 
 export interface ToolDeps {
   client: PlankaClient;
@@ -600,7 +600,8 @@ export function registerTools(mcpServer: McpServer, deps: ToolDeps): void {
       title: 'Create board',
       description:
         'Create a board in a project, with starter lists (default: To Do, Doing, and a ' +
-        'closed Done list). Only works in projects where the Planka user is a project manager.',
+        'closed Done list). The project\'s other managers are added as board editors. ' +
+        'Only works in projects where the Planka user is a project manager.',
       inputSchema: z.object({
         projectId: id('Project id'),
         name: z.string().min(1).max(128).describe('Board name'),
@@ -645,7 +646,8 @@ export function registerTools(mcpServer: McpServer, deps: ToolDeps): void {
             throw new ToolInputError(
               `Planka refused to create a board in "${project.name}": the Planka user must be a ` +
                 'project manager of that project. Ask the user to add it under the project\'s ' +
-                'Managers (the user needs the Project owner or Admin role for that).',
+                'Managers. That needs the Planka user to have the Project owner or Admin role, ' +
+                'and a private project must be made shared first.',
             );
           }
           throw error;
@@ -657,10 +659,37 @@ export function registerTools(mcpServer: McpServer, deps: ToolDeps): void {
           const { item } = await client.createList(board.id, { ...list, position: positions[i]! });
           created.push({ id: item.id, name: item.name, type: item.type });
         }
+
+        // Planka only makes the creator a member. Add the project's other managers as
+        // editors so the people who run the project can work on the new board too.
+        const boardRes = await client.getBoard(board.id);
+        const members = new Set((boardRes.included?.boardMemberships ?? []).map((m) => m.userId));
+        const users = new Map((projects.included?.users ?? []).map((u) => [u.id, u]));
+        const managerIds = [
+          ...new Set(
+            (projects.included?.projectManagers ?? [])
+              .filter((pm) => pm.projectId === projectId)
+              .map((pm) => pm.userId),
+          ),
+        ].filter((userId) => !members.has(userId));
+        const editorsAdded: string[] = [];
+        const editorsNotAdded: { user: string; reason: string }[] = [];
+        for (const userId of managerIds) {
+          const who = userName(users.get(userId)) ?? userId;
+          try {
+            await client.addBoardMember(board.id, userId, 'editor');
+            editorsAdded.push(who);
+          } catch (error) {
+            editorsNotAdded.push({ user: who, reason: error instanceof Error ? error.message : String(error) });
+          }
+        }
+
         return {
           created: true,
           board: { id: board.id, name: board.name, projectId, url: `${baseUrl}/boards/${board.id}` },
           lists: created,
+          editorsAdded,
+          ...(editorsNotAdded.length ? { editorsNotAdded } : {}),
         };
       }),
   );

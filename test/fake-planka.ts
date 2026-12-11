@@ -29,6 +29,7 @@ export interface FakePlanka {
     tasks: Row[];
     comments: Row[];
     users: Row[];
+    projectManagers: Row[];
     boardMemberships: Row[];
     cardMemberships: Row[];
   };
@@ -41,7 +42,17 @@ export async function startFakePlanka(): Promise<FakePlanka> {
   const validTokens = new Set<string>();
 
   const db: FakePlanka['db'] = {
-    users: [{ id: '1', name: 'Demo User', username: 'demo' }],
+    // User 1 owns the API key. User 3 stands in for someone Planka won't add to a board.
+    users: [
+      { id: '1', name: 'Demo User', username: 'demo' },
+      { id: '2', name: 'Alex Owner', username: 'alex' },
+      { id: '3', name: 'Gone User', username: 'gone' },
+    ],
+    projectManagers: [
+      { id: '15', projectId: '10', userId: '1' },
+      { id: '16', projectId: '10', userId: '2' },
+      { id: '17', projectId: '10', userId: '3' },
+    ],
     projects: [
       { id: '10', name: 'Home' },
       { id: '11', name: 'Shared' },
@@ -128,7 +139,10 @@ export async function startFakePlanka(): Promise<FakePlanka> {
     let match: RegExpExecArray | null;
 
     if ((match = m(/^GET \/api\/projects$/))) {
-      return send(200, { items: db.projects, included: { boards: db.boards, boardMemberships: db.boardMemberships, users: db.users } });
+      return send(200, {
+        items: db.projects,
+        included: { boards: db.boards, boardMemberships: db.boardMemberships, projectManagers: db.projectManagers, users: db.users },
+      });
     }
 
     if ((match = m(/^GET \/api\/boards\/(\d+)$/))) {
@@ -170,6 +184,19 @@ export async function startFakePlanka(): Promise<FakePlanka> {
         db.lists.push({ id: newId(), boardId: board.id, type, name: null, position: null });
       }
       return send(200, { item: board });
+    }
+
+    if ((match = m(/^POST \/api\/boards\/(\d+)\/board-memberships$/))) {
+      if (!['editor', 'viewer'].includes(body?.role) || !body.userId) {
+        return send(400, { code: 'E_MISSING_OR_INVALID_PARAMS', message: 'Missing params' });
+      }
+      if (body.userId === '3') return notFound('User');
+      if (db.boardMemberships.some((bm) => bm.boardId === match![1] && bm.userId === body.userId)) {
+        return send(409, { code: 'E_CONFLICT', message: 'User already a board member' });
+      }
+      const bm = { id: newId(), boardId: match[1], userId: body.userId, role: body.role };
+      db.boardMemberships.push(bm);
+      return send(200, { item: bm });
     }
 
     if ((match = m(/^POST \/api\/boards\/(\d+)\/lists$/))) {

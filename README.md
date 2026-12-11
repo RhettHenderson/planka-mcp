@@ -28,7 +28,7 @@ and create, move and update cards over HTTPS.
 | `add_comment` | Comment on a card. |
 | `add_tasks` | Append checklist tasks to a card, creating the task list if needed. |
 | `update_task` | Rename a task or tick it off. |
-| `create_board` | New board in a project, with starter lists (default To Do, Doing, Done). Needs the Planka user to be a project manager. |
+| `create_board` | New board in a project, with starter lists (default To Do, Doing, Done). Adds the project's other managers as editors. Needs the Planka user to be a project manager. |
 | `create_list` | New list (column), `active` or `closed` (a "done" list). |
 | `create_label` | New board label (skips names that already exist). |
 | `set_card_labels` | Attach and detach labels by name or id. |

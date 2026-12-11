@@ -26,6 +26,12 @@ export interface BoardMembership {
   role: 'editor' | 'viewer';
 }
 
+export interface ProjectManager {
+  id: Id;
+  projectId: Id;
+  userId: Id;
+}
+
 export interface List {
   id: Id;
   boardId: Id;
@@ -115,6 +121,7 @@ export interface ItemsResponse<T, I = Record<string, unknown>> {
 export interface ProjectsIncluded {
   boards?: Board[];
   boardMemberships?: BoardMembership[];
+  projectManagers?: ProjectManager[];
   users?: User[];
 }
 

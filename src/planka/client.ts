@@ -1,6 +1,7 @@
 import type {
   Board,
   BoardIncluded,
+  BoardMembership,
   Card,
   CardIncluded,
   CardLabel,
@@ -173,6 +174,15 @@ export class PlankaClient {
   /** Planka only lets project managers create boards. The creator becomes an editor of it. */
   createBoard(projectId: Id, input: { position: number; name: string }) {
     return this.request<ItemResponse<Board>>('POST', `/api/projects/${enc(projectId)}/boards`, input);
+  }
+
+  /** Only project managers may add members, and only Admin or Project owner users may add others. */
+  addBoardMember(boardId: Id, userId: Id, role: 'editor' | 'viewer' = 'editor') {
+    return this.request<ItemResponse<BoardMembership>>(
+      'POST',
+      `/api/boards/${enc(boardId)}/board-memberships`,
+      { userId, role },
+    );
   }
 
   // ---------------------------------------------------------------------------

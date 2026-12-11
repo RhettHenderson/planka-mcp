@@ -30,9 +30,12 @@ connectors send without Anthropic's approval.
      **editor** (the **+** next to the member avatars at the top of the board).
    - **Whole projects, including new boards**: give it the *Project owner* role (Administration
      → Users), then add it under each project's **Managers**. Only Admin and Project owner users
-     can be managers, which is why a Board user isn't offered there. A manager sees every board
-     in the project and can create boards with `create_board`, becoming an editor of those
-     automatically; for boards that already exist, still add it as an editor.
+     can be managers, which is why a Board user isn't offered there. A **private** project (one
+     with a single owner) can't have other managers: make it shared first, from the project's
+     settings (the pencil next to its name) → **Make project shared**. A manager sees every board
+     in the project and can create boards with `create_board`. Those boards get Claude and the
+     project's other managers as editors; for boards that already exist, still add it as an
+     editor.
 3. Create an API key for it: Administration → Users → the user's menu → API key. Copy it.
 
 ## 2. Configure the server
