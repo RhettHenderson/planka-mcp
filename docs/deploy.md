@@ -67,39 +67,50 @@ On the machine that will run it (it must stay on for Claude Duet to use it while
 
 ## 3. Add the tunnel route
 
-In the Cloudflare dashboard, open your tunnel (Zero Trust → Networks → Tunnels → your tunnel →
-**Public hostname** → **Add a public hostname**):
+In the Cloudflare dashboard, go to **Networking** → **Tunnels**, select your tunnel, open the
+**Routes** tab, then **Add route** → **Published application**. (Older dashboards called this
+"Public hostname".)
 
-- Subdomain: e.g. `planka-mcp`, domain: yours.
-- Service type **HTTP**, URL `planka-mcp:3333` (or `localhost:3333` with host networking).
+- Subdomain: e.g. `planka-mcp`. Domain: yours. Path: leave empty.
+- **Service URL**: `http://planka-mcp:3333` (or `http://localhost:3333` with host networking).
 
-Leave other settings at their defaults. Cloudflare creates the DNS record.
+Select **Add route**. Leave other settings at their defaults. Cloudflare creates the DNS record.
+
+This only works for a tunnel managed from the dashboard (one run with a token, `cloudflared tunnel
+run --token ...` or `TUNNEL_TOKEN`). A tunnel created with `cloudflared tunnel create` and a local
+`config.yml` takes its routes from that file instead.
 
 ## 4. Allow only Anthropic's IPs
 
-Security → WAF → **Custom rules** → Create rule (custom rules are available on the Free plan):
+Open your domain (zone) in the Cloudflare dashboard, go to **Security** → **Security rules**, and
+select **Create rule** → **Custom rules** (custom rules are available on the Free plan):
 
-- Name: `planka-mcp: Anthropic only`
-- Expression (Edit expression):
+- **Rule name**: `planka-mcp: Anthropic only`
+- **When incoming requests match**: select **Edit expression** and paste:
 
   ```
   (http.host eq "planka-mcp.example.com" and not ip.src in {160.79.104.0/21 153.61.208.0/20})
   ```
 
-- Action: **Block**.
+  Or build it with the **Field** / **Operator** / **Value** rows: *Hostname* *equals*
+  `planka-mcp.example.com`, **And** *IP Source Address* *is not in* `160.79.104.0/21`,
+  `153.61.208.0/20`.
+- **Then take action**: **Block**.
+- Select **Deploy**.
 
 These are the outbound ranges Anthropic publishes for MCP connector traffic at
 <https://platform.claude.com/docs/en/api/ip-addresses>. Check that page now and then; if Claude
-suddenly reports "Couldn't reach the MCP server", look at Security → Events for blocked requests
-and update the list.
+suddenly reports "Couldn't reach the MCP server", look at the zone's security events (under
+**Security**) for blocked requests and update the list.
 
 To also use the server from Claude Code at home, add your home IP to the set, or reach the server
 over your LAN or VPN instead of the public hostname.
 
-Optional: Security → WAF → **Rate limiting rules**, matching `http.host eq "planka-mcp.example.com"`,
-for example 100 requests per 10 seconds per IP, action Block.
+Optional: **Security** → **Security rules** → **Create rule** → **Rate limiting rules**, matching
+`http.host eq "planka-mcp.example.com"`, for example 100 requests per 10 seconds per IP, action
+Block.
 
-If **Bot Fight Mode** is on for the zone and connections fail, check Security → Events: it can
+If **Bot Fight Mode** is on for the zone and connections fail, check the security events: it can
 challenge automated clients, and Claude cannot solve a challenge.
 
 ## 5. Check it from outside
