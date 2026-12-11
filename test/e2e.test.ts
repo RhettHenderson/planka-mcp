@@ -117,6 +117,7 @@ describe('MCP tools', () => {
   it('list_projects nests boards under projects', async () => {
     expect(await call('list_projects')).toEqual([
       { id: '10', name: 'Home', boards: [{ id: '20', name: 'Chores' }, { id: '21', name: 'Projects' }] },
+      { id: '11', name: 'Shared', boards: [] },
     ]);
   });
 
@@ -253,6 +254,36 @@ describe('MCP tools', () => {
   it('update_task toggles completion', async () => {
     const res = await call('update_task', { taskId: '81', isCompleted: true });
     expect(res.task).toEqual({ id: '81', name: 'Scoop leaves', isCompleted: true });
+  });
+
+  it('create_board adds a board after the others with default lists', async () => {
+    const res = await call('create_board', { projectId: '10', name: 'Garden' });
+    expect(res.board).toMatchObject({ name: 'Garden', projectId: '10' });
+    expect(res.board.url).toBe(`https://todo.example.com/boards/${res.board.id}`);
+    expect(res.lists.map((l: { name: string; type: string }) => [l.name, l.type])).toEqual([
+      ['To Do', 'active'],
+      ['Doing', 'active'],
+      ['Done', 'closed'],
+    ]);
+    const posts = planka.requests.filter((r) => r.method === 'POST');
+    expect(posts[0]).toMatchObject({ path: '/api/projects/10/boards', body: { name: 'Garden', position: 131072 + 65536 } });
+    expect(posts.slice(1).map((r) => r.body.position)).toEqual([65536, 131072, 196608]);
+
+    const board = await call('get_board', { boardId: res.board.id });
+    expect(board.lists.map((l: { name: string }) => l.name)).toEqual(['To Do', 'Doing', 'Done']);
+  });
+
+  it('create_board can make an empty board', async () => {
+    const res = await call('create_board', { projectId: '10', name: 'Blank', lists: [] });
+    expect(res.lists).toEqual([]);
+  });
+
+  it('create_board explains when the user is not a project manager', async () => {
+    const res = await call('create_board', { projectId: '11', name: 'Nope' });
+    expect(res.error).toMatch(/must be a project manager/);
+    const unknown = await call('create_board', { projectId: '12345', name: 'Nope' });
+    expect(unknown.error).toMatch(/not visible/);
+    expect(planka.requests.filter((r) => r.path === '/api/projects/12345/boards')).toEqual([]);
   });
 
   it('create_list appends an active list', async () => {

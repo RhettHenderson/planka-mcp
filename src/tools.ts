@@ -2,7 +2,7 @@ import type { CallToolResult, McpServer, RegisteredTool } from '@modelcontextpro
 import * as z from 'zod';
 
 import type { ToolPolicy } from './config.js';
-import type { PlankaClient } from './planka/client.js';
+import { PlankaError, type PlankaClient } from './planka/client.js';
 import { appendPositions, positionFor, POSITION_GAP } from './planka/positions.js';
 import type { BoardIncluded, Id, Label, List } from './planka/types.js';
 import { FINITE_LIST_TYPES, LABEL_COLORS } from './planka/types.js';
@@ -592,7 +592,78 @@ export function registerTools(mcpServer: McpServer, deps: ToolDeps): void {
       }),
   );
 
-  // ---- Lists and labels ----------------------------------------------------
+  // ---- Boards, lists and labels --------------------------------------------
+
+  server.registerTool(
+    'create_board',
+    {
+      title: 'Create board',
+      description:
+        'Create a board in a project, with starter lists (default: To Do, Doing, and a ' +
+        'closed Done list). Only works in projects where the Planka user is a project manager.',
+      inputSchema: z.object({
+        projectId: id('Project id'),
+        name: z.string().min(1).max(128).describe('Board name'),
+        lists: z
+          .array(
+            z.object({
+              name: z.string().min(1).max(128),
+              type: z.enum(['active', 'closed']).default('active'),
+            }),
+          )
+          .default([
+            { name: 'To Do', type: 'active' },
+            { name: 'Doing', type: 'active' },
+            { name: 'Done', type: 'closed' },
+          ])
+          .describe('Lists to create, left to right. Pass [] for an empty board.'),
+      }),
+      annotations: { readOnlyHint: false, destructiveHint: false, openWorldHint: false },
+    },
+    ({ projectId, name, lists }) =>
+      run(async () => {
+        const projects = await client.getProjects();
+        const project = projects.items.find((p) => p.id === projectId);
+        if (!project) {
+          throw new ToolInputError(
+            `Project ${projectId} is not visible to the Planka user. Call list_projects for ids.`,
+          );
+        }
+        const siblings = (projects.included?.boards ?? [])
+          .filter((b) => b.projectId === projectId)
+          .map((b) => b.position);
+
+        let board;
+        try {
+          ({ item: board } = await client.createBoard(projectId, {
+            name,
+            position: positionFor('bottom', siblings),
+          }));
+        } catch (error) {
+          // Planka answers 404 rather than 403 when the user is not a project manager.
+          if (error instanceof PlankaError && error.status === 404) {
+            throw new ToolInputError(
+              `Planka refused to create a board in "${project.name}": the Planka user must be a ` +
+                'project manager of that project. Ask the user to add it under the project\'s ' +
+                'Managers (the user needs the Project owner or Admin role for that).',
+            );
+          }
+          throw error;
+        }
+
+        const positions = appendPositions(lists.length, []);
+        const created = [];
+        for (const [i, list] of lists.entries()) {
+          const { item } = await client.createList(board.id, { ...list, position: positions[i]! });
+          created.push({ id: item.id, name: item.name, type: item.type });
+        }
+        return {
+          created: true,
+          board: { id: board.id, name: board.name, projectId, url: `${baseUrl}/boards/${board.id}` },
+          lists: created,
+        };
+      }),
+  );
 
   server.registerTool(
     'create_list',

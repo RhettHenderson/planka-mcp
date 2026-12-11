@@ -12,6 +12,7 @@ export const TOOL_NAMES = [
   'add_comment',
   'add_tasks',
   'update_task',
+  'create_board',
   'create_list',
   'create_label',
   'set_card_labels',

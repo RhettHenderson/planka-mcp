@@ -42,7 +42,10 @@ export async function startFakePlanka(): Promise<FakePlanka> {
 
   const db: FakePlanka['db'] = {
     users: [{ id: '1', name: 'Demo User', username: 'demo' }],
-    projects: [{ id: '10', name: 'Home' }],
+    projects: [
+      { id: '10', name: 'Home' },
+      { id: '11', name: 'Shared' },
+    ],
     boards: [
       { id: '20', projectId: '10', name: 'Chores', position: 65536 },
       { id: '21', projectId: '10', name: 'Projects', position: 131072 },
@@ -152,6 +155,21 @@ export async function startFakePlanka(): Promise<FakePlanka> {
       if (!list || !['active', 'closed'].includes(list.type)) return notFound('List');
       const cards = db.cards.filter((c) => c.listId === list.id);
       return send(200, { item: list, included: { cards, ...cardIncluded(cards.map((c) => c.id)) } });
+    }
+
+    if ((match = m(/^POST \/api\/projects\/(\d+)\/boards$/))) {
+      // Project 11 stands in for one where the user is not a project manager.
+      if (!db.projects.some((p) => p.id === match![1]) || match[1] === '11') return notFound('Project');
+      if (typeof body?.position !== 'number' || !body.name) {
+        return send(400, { code: 'E_MISSING_OR_INVALID_PARAMS', message: 'Missing params' });
+      }
+      const board = { id: newId(), projectId: match[1], name: body.name, position: body.position };
+      db.boards.push(board);
+      db.boardMemberships.push({ id: newId(), boardId: board.id, userId: '1', role: 'editor' });
+      for (const type of ['archive', 'trash']) {
+        db.lists.push({ id: newId(), boardId: board.id, type, name: null, position: null });
+      }
+      return send(200, { item: board });
     }
 
     if ((match = m(/^POST \/api\/boards\/(\d+)\/lists$/))) {

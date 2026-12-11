@@ -7,6 +7,7 @@ const INSTRUCTIONS = `Tools for a Planka kanban instance.
 Hierarchy: project > board > list (column) > card > task list > task.
 Ids are numeric strings. Typical flow: list_projects to find a board, get_board to see
 its lists and cards, then create_card / move_card / update_card with those ids.
+create_board needs the Planka user to be a manager of the project.
 Prefer archive_card over delete_card unless the user explicitly asks to delete.`;
 
 /** Builds a fresh MCP server instance. Called once per HTTP request. */

@@ -24,7 +24,15 @@ connectors send without Anthropic's approval.
 ## 1. Prepare Planka
 
 1. Sign in to Planka as an admin and create a user for Claude, for example `claude`.
-2. Add that user to the boards it should manage, as an **editor**.
+2. Decide how much it can reach. Planka checks card access per board: even admins and project
+   managers need to be a board's **editor** to change its cards.
+   - **Chosen boards only**: keep the default *Board user* role and add it to each board as an
+     **editor** (the **+** next to the member avatars at the top of the board).
+   - **Whole projects, including new boards**: give it the *Project owner* role (Administration
+     → Users), then add it under each project's **Managers**. Only Admin and Project owner users
+     can be managers, which is why a Board user isn't offered there. A manager sees every board
+     in the project and can create boards with `create_board`, becoming an editor of those
+     automatically; for boards that already exist, still add it as an editor.
 3. Create an API key for it: Administration → Users → the user's menu → API key. Copy it.
 
 ## 2. Configure the server

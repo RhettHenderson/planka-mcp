@@ -170,6 +170,11 @@ export class PlankaClient {
     return this.request<ItemResponse<Board, BoardIncluded>>('GET', `/api/boards/${enc(boardId)}`);
   }
 
+  /** Planka only lets project managers create boards. The creator becomes an editor of it. */
+  createBoard(projectId: Id, input: { position: number; name: string }) {
+    return this.request<ItemResponse<Board>>('POST', `/api/projects/${enc(projectId)}/boards`, input);
+  }
+
   // ---------------------------------------------------------------------------
   // Lists
   // ---------------------------------------------------------------------------
