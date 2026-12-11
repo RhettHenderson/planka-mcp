@@ -164,6 +164,40 @@ export async function startFakePlanka(): Promise<FakePlanka> {
       });
     }
 
+    if ((match = m(/^DELETE \/api\/projects\/(\d+)$/))) {
+      const idx = db.projects.findIndex((p) => p.id === match![1]);
+      if (idx < 0 || match[1] === '11') return notFound('Project');
+      if (db.boards.some((b) => b.projectId === match![1])) {
+        return send(422, { code: 'E_UNPROCESSABLE_ENTITY', message: 'Must not have boards' });
+      }
+      const [project] = db.projects.splice(idx, 1);
+      return send(200, { item: project });
+    }
+
+    if ((match = m(/^DELETE \/api\/boards\/(\d+)$/))) {
+      const idx = db.boards.findIndex((b) => b.id === match![1]);
+      if (idx < 0) return notFound('Board');
+      const [board] = db.boards.splice(idx, 1);
+      const listIds = db.lists.filter((l) => l.boardId === board.id).map((l) => l.id);
+      db.lists = db.lists.filter((l) => l.boardId !== board.id);
+      db.cards = db.cards.filter((c) => !listIds.includes(c.listId));
+      db.boardMemberships = db.boardMemberships.filter((bm) => bm.boardId !== board.id);
+      return send(200, { item: board });
+    }
+
+    if ((match = m(/^DELETE \/api\/lists\/(\d+)$/))) {
+      const list = db.lists.find((l) => l.id === match![1]);
+      if (!list) return notFound('List');
+      if (!['active', 'closed'].includes(list.type)) {
+        return send(403, { code: 'E_FORBIDDEN', message: 'Not enough rights' });
+      }
+      const trash = db.lists.find((l) => l.boardId === list.boardId && l.type === 'trash');
+      const cards = db.cards.filter((c) => c.listId === list.id);
+      for (const card of cards) Object.assign(card, { listId: trash!.id, position: null });
+      db.lists = db.lists.filter((l) => l.id !== list.id);
+      return send(200, { item: list, included: { cards } });
+    }
+
     if ((match = m(/^GET \/api\/lists\/(\d+)$/))) {
       const list = db.lists.find((l) => l.id === match![1]);
       if (!list || !['active', 'closed'].includes(list.type)) return notFound('List');

@@ -137,6 +137,21 @@ export function resolveLabels(wanted: string[], labels: Label[]): Label[] {
   return [...new Map(found.map((l) => [l!.id, l!])).values()];
 }
 
+const confirmNameSchema = z
+  .string()
+  .min(1)
+  .describe('The exact current name, as a check that the right one is being deleted');
+
+/** Guards against deleting the wrong thing because of a mistyped or stale id. */
+function checkConfirmName(kind: string, actual: string, confirmName: string): void {
+  if (actual.trim().toLowerCase() !== confirmName.trim().toLowerCase()) {
+    throw new ToolInputError(
+      `Not deleted: ${kind} is named "${actual}", not "${confirmName}". ` +
+        'Check the id, and pass the exact name as confirmName.',
+    );
+  }
+}
+
 function findList(included: BoardIncluded, listId: Id, boardId: Id): List {
   const list = included.lists?.find((l) => l.id === listId);
   if (!list) {
@@ -695,6 +710,80 @@ export function registerTools(mcpServer: McpServer, deps: ToolDeps): void {
   );
 
   server.registerTool(
+    'delete_board',
+    {
+      title: 'Delete board',
+      description:
+        'Permanently delete a board with all its lists, cards, tasks and comments. This cannot ' +
+        'be undone. Only use when the user explicitly asks; confirmName must be the board\'s ' +
+        'exact name. Needs the Planka user to be a manager of the board\'s project.',
+      inputSchema: z.object({ boardId: id('Board id'), confirmName: confirmNameSchema }),
+      annotations: { readOnlyHint: false, destructiveHint: true, idempotentHint: true, openWorldHint: false },
+    },
+    ({ boardId, confirmName }) =>
+      run(async () => {
+        const { item: board, included } = await client.getBoard(boardId);
+        checkConfirmName('the board', board.name, confirmName);
+        const cardCount = (included?.cards ?? []).length;
+        try {
+          await client.deleteBoard(boardId);
+        } catch (error) {
+          if (error instanceof PlankaError && error.status === 404) {
+            throw new ToolInputError(
+              `Planka refused to delete "${board.name}": the Planka user must be a manager of the ` +
+                'board\'s project.',
+            );
+          }
+          throw error;
+        }
+        return { deleted: true, board: { id: board.id, name: board.name, projectId: board.projectId }, cardsDeleted: cardCount };
+      }),
+  );
+
+  server.registerTool(
+    'delete_project',
+    {
+      title: 'Delete project',
+      description:
+        'Permanently delete an empty project. Planka refuses while it still has boards, so ' +
+        'delete those first. Only use when the user explicitly asks; confirmName must be the ' +
+        'project\'s exact name. Needs the Planka user to be a manager of the project.',
+      inputSchema: z.object({ projectId: id('Project id'), confirmName: confirmNameSchema }),
+      annotations: { readOnlyHint: false, destructiveHint: true, idempotentHint: true, openWorldHint: false },
+    },
+    ({ projectId, confirmName }) =>
+      run(async () => {
+        const projects = await client.getProjects();
+        const project = projects.items.find((p) => p.id === projectId);
+        if (!project) {
+          throw new ToolInputError(
+            `Project ${projectId} is not visible to the Planka user. Call list_projects for ids.`,
+          );
+        }
+        checkConfirmName('the project', project.name, confirmName);
+        const boards = (projects.included?.boards ?? []).filter((b) => b.projectId === projectId);
+        if (boards.length) {
+          throw new ToolInputError(
+            `Not deleted: "${project.name}" still has ${boards.length} board(s): ` +
+              `${boards.map((b) => `"${b.name}" (${b.id})`).join(', ')}. Planka only deletes empty ` +
+              'projects, so delete those boards first if that is what the user wants.',
+          );
+        }
+        try {
+          await client.deleteProject(projectId);
+        } catch (error) {
+          if (error instanceof PlankaError && error.status === 404) {
+            throw new ToolInputError(
+              `Planka refused to delete "${project.name}": the Planka user must be a manager of it.`,
+            );
+          }
+          throw error;
+        }
+        return { deleted: true, project: { id: project.id, name: project.name } };
+      }),
+  );
+
+  server.registerTool(
     'create_list',
     {
       title: 'Create list',
@@ -721,6 +810,30 @@ export function registerTools(mcpServer: McpServer, deps: ToolDeps): void {
         const position = positionFor(placement === 'left' ? 'top' : 'bottom', siblings);
         const { item } = await client.createList(boardId, { name, type, position });
         return { created: true, list: { id: item.id, name: item.name, type: item.type, boardId } };
+      }),
+  );
+
+  server.registerTool(
+    'delete_list',
+    {
+      title: 'Delete list',
+      description:
+        'Delete a list (column). Planka moves any cards in it to the board\'s trash list ' +
+        '(get_board shows its id), so they can be moved back with move_card. Only use when ' +
+        'the user asks; to keep the cards in view, move them to another list first.',
+      inputSchema: z.object({ listId: id('List id') }),
+      annotations: { readOnlyHint: false, destructiveHint: true, idempotentHint: true, openWorldHint: false },
+    },
+    ({ listId }) =>
+      run(async () => {
+        const { item, included } = await client.deleteList(listId);
+        const cards = included?.cards ?? [];
+        return {
+          deleted: true,
+          list: { id: item.id, name: item.name, boardId: item.boardId },
+          cardsMovedToTrash: cards.map((c) => ({ id: c.id, name: c.name })),
+          ...(cards.length ? { trashListId: cards[0]!.listId } : {}),
+        };
       }),
   );
 

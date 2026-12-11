@@ -176,6 +176,16 @@ export class PlankaClient {
     return this.request<ItemResponse<Board>>('POST', `/api/projects/${enc(projectId)}/boards`, input);
   }
 
+  /** Project managers only. Deletes every list and card on the board. */
+  deleteBoard(boardId: Id) {
+    return this.request<ItemResponse<Board>>('DELETE', `/api/boards/${enc(boardId)}`);
+  }
+
+  /** Project managers only, and Planka refuses while the project still has boards. */
+  deleteProject(projectId: Id) {
+    return this.request<ItemResponse<Project>>('DELETE', `/api/projects/${enc(projectId)}`);
+  }
+
   /** Only project managers may add members, and only Admin or Project owner users may add others. */
   addBoardMember(boardId: Id, userId: Id, role: 'editor' | 'viewer' = 'editor') {
     return this.request<ItemResponse<BoardMembership>>(
@@ -195,6 +205,11 @@ export class PlankaClient {
 
   createList(boardId: Id, input: { type: 'active' | 'closed'; position: number; name: string }) {
     return this.request<ItemResponse<List>>('POST', `/api/boards/${enc(boardId)}/lists`, input);
+  }
+
+  /** Board editors only, kanban lists only. Planka moves the list's cards to the board's trash. */
+  deleteList(listId: Id) {
+    return this.request<ItemResponse<List, { cards?: Card[] }>>('DELETE', `/api/lists/${enc(listId)}`);
   }
 
   // ---------------------------------------------------------------------------

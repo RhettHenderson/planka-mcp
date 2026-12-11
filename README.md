@@ -7,7 +7,7 @@ and create, move and update cards over HTTPS.
 - Streamable HTTP transport, built on the MCP TypeScript SDK v2 (stateless, one server
   instance per request, also answers 2025-era clients).
 - Bearer-token auth that matches the "API key" sign-in method of Claude's custom connectors.
-- Tool policy for unattended agents: read-only mode, or hide specific tools such as `delete_card`.
+- Tool policy for unattended agents: read-only mode, or hide specific tools such as the delete tools.
 - Audit log of every tool call (tool, outcome, duration, ids; never card text).
 - Talks to Planka with a per-user API key (`X-Api-Key`) or a username and password.
 - Written against the Planka **v2.2.0** API routes.
@@ -24,12 +24,15 @@ and create, move and update cards over HTTPS.
 | `update_card` | Change title, description or due date (`null` clears), or mark the due date done. |
 | `move_card` | Move to another list, on the same board or another board. Top or bottom. |
 | `archive_card` | Move a card to its board's archive list (reversible). |
-| `delete_card` | Permanently delete a card (marked destructive; disabled in `.env.example`). |
+| `delete_card` | Permanently delete a card. |
 | `add_comment` | Comment on a card. |
 | `add_tasks` | Append checklist tasks to a card, creating the task list if needed. |
 | `update_task` | Rename a task or tick it off. |
 | `create_board` | New board in a project, with starter lists (default To Do, Doing, Done). Adds the project's other managers as editors. Needs the Planka user to be a project manager. |
+| `delete_board` | Permanently delete a board and everything on it. Needs the board's exact name as `confirmName`, and project manager rights. |
+| `delete_project` | Permanently delete an empty project (Planka refuses while it has boards). Needs the exact name as `confirmName`. |
 | `create_list` | New list (column), `active` or `closed` (a "done" list). |
+| `delete_list` | Delete a list. Planka moves its cards to the board's trash, from where `move_card` can bring them back. |
 | `create_label` | New board label (skips names that already exist). |
 | `set_card_labels` | Attach and detach labels by name or id. |
 
@@ -50,7 +53,7 @@ Copy `.env.example` to `.env` and fill it in. The main settings:
 | `MCP_AUTH_TOKEN` | Secret clients send as `Authorization: Bearer <token>`. 32+ characters, required. |
 | `MCP_ALLOWED_HOSTS` | Public hostname(s) of the tunnel. Other `Host` headers get 403. |
 | `MCP_READ_ONLY` | `true` hides every tool that changes Planka. |
-| `MCP_DISABLED_TOOLS` | Comma-separated tools to hide, e.g. `delete_card`. Unknown names stop startup. |
+| `MCP_DISABLED_TOOLS` | Comma-separated tools to hide, e.g. `delete_card,delete_list,delete_board,delete_project`. Unknown names stop startup. |
 
 Generate the token with:
 

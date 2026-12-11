@@ -302,6 +302,52 @@ describe('MCP tools', () => {
     expect(planka.requests.filter((r) => r.path === '/api/projects/12345/boards')).toEqual([]);
   });
 
+  it('delete_board needs the exact name, then deletes the board and its cards', async () => {
+    const { board } = await call('create_board', { projectId: '10', name: 'Scratch' });
+    await call('create_card', { listId: (await call('get_board', { boardId: board.id })).lists[0].id, name: 'Temp' });
+
+    const wrong = await call('delete_board', { boardId: board.id, confirmName: 'Chores' });
+    expect(wrong.error).toMatch(/named "Scratch", not "Chores"/);
+    expect(planka.requests.some((r) => r.method === 'DELETE')).toBe(false);
+
+    const res = await call('delete_board', { boardId: board.id, confirmName: ' scratch ' });
+    expect(res).toMatchObject({ deleted: true, board: { id: board.id, name: 'Scratch' }, cardsDeleted: 1 });
+    expect(planka.db.boards.some((b) => b.id === board.id)).toBe(false);
+  });
+
+  it('delete_project refuses while boards remain and deletes an empty project', async () => {
+    const busy = await call('delete_project', { projectId: '10', confirmName: 'Home' });
+    expect(busy.error).toMatch(/still has \d+ board\(s\): "Chores" \(20\)/);
+
+    planka.db.projects.push({ id: '12', name: 'Old Stuff' });
+    expect((await call('delete_project', { projectId: '12', confirmName: 'Old' })).error).toMatch(/not "Old"/);
+    expect(await call('delete_project', { projectId: '12', confirmName: 'Old Stuff' })).toEqual({
+      deleted: true,
+      project: { id: '12', name: 'Old Stuff' },
+    });
+    expect(planka.requests.filter((r) => r.method === 'DELETE').map((r) => r.path)).toEqual(['/api/projects/12']);
+
+    expect((await call('delete_project', { projectId: '11', confirmName: 'Shared' })).error).toMatch(/must be a manager/);
+  });
+
+  it('delete_list moves its cards to the trash and reports them', async () => {
+    const { board } = await call('create_board', { projectId: '10', name: 'Lists', lists: [{ name: 'Gone' }] });
+    const listId = (await call('get_board', { boardId: board.id })).lists[0].id;
+    const { card } = await call('create_card', { listId, name: 'Survivor' });
+
+    const res = await call('delete_list', { listId });
+    const trash = planka.db.lists.find((l) => l.boardId === board.id && l.type === 'trash')!;
+    expect(res).toEqual({
+      deleted: true,
+      list: { id: listId, name: 'Gone', boardId: board.id },
+      cardsMovedToTrash: [{ id: card.id, name: 'Survivor' }],
+      trashListId: trash.id,
+    });
+    expect(planka.db.cards.find((c) => c.id === card.id)?.listId).toBe(trash.id);
+
+    expect((await call('delete_list', { listId: trash.id })).error).toMatch(/403/);
+  });
+
   it('create_list appends an active list', async () => {
     const res = await call('create_list', { boardId: '20', name: 'Waiting' });
     expect(res.list).toMatchObject({ name: 'Waiting', type: 'active' });

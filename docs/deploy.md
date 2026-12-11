@@ -51,7 +51,8 @@ On the machine that will run it (it must stay on for Claude Duet to use it while
      `node -e "console.log(require('crypto').randomBytes(32).toString('base64url'))"`
      (or `openssl rand -base64 32 | tr -d '=+/'`).
    - `MCP_ALLOWED_HOSTS`: the hostname you'll use in step 3, e.g. `planka-mcp.example.com`.
-   - `MCP_DISABLED_TOOLS=delete_card` (already the default in `.env.example`).
+   - `MCP_DISABLED_TOOLS`: empty allows the delete tools. To stop Claude deleting anything,
+     `delete_card,delete_list,delete_board,delete_project`.
 3. Find cloudflared's Docker network and put it in `.env` as `TUNNEL_NETWORK`:
 
    ```sh

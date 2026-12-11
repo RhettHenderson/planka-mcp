@@ -13,7 +13,10 @@ export const TOOL_NAMES = [
   'add_tasks',
   'update_task',
   'create_board',
+  'delete_board',
+  'delete_project',
   'create_list',
+  'delete_list',
   'create_label',
   'set_card_labels',
 ] as const;
