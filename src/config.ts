@@ -1,12 +1,25 @@
+import { TOOL_NAMES, type ToolName } from './tool-names.js';
+
 export interface PlankaAuthConfig {
   apiKey?: string;
   username?: string;
   password?: string;
 }
 
+export interface ToolPolicy {
+  /** Expose only tools annotated readOnlyHint. */
+  readOnly: boolean;
+  /** Tools never exposed. */
+  disabled: ToolName[];
+}
+
 export interface Config {
+  /** Where this server calls the Planka API (may be an internal address). */
   plankaUrl: string;
+  /** Planka address used in links returned to the model (defaults to plankaUrl). */
+  plankaPublicUrl: string;
   plankaAuth: PlankaAuthConfig;
+  toolPolicy: ToolPolicy;
   /** Bearer token MCP clients must send. Undefined only when auth is explicitly disabled. */
   authToken?: string;
   host: string;
@@ -43,21 +56,45 @@ function readBool(env: NodeJS.ProcessEnv, key: string): boolean {
   return raw === 'true' || raw === '1' || raw === 'yes';
 }
 
-export function loadConfig(env: NodeJS.ProcessEnv = process.env): Config {
-  const plankaUrlRaw = readString(env, 'PLANKA_URL');
-  if (!plankaUrlRaw) {
-    throw new ConfigError('PLANKA_URL is required (e.g. https://todo.example.com)');
-  }
-  let plankaUrl: string;
+function readUrl(env: NodeJS.ProcessEnv, key: string): string | undefined {
+  const raw = readString(env, key);
+  if (raw === undefined) return undefined;
   try {
-    const parsed = new URL(plankaUrlRaw);
+    const parsed = new URL(raw);
     if (parsed.protocol !== 'http:' && parsed.protocol !== 'https:') {
       throw new Error('bad protocol');
     }
-    plankaUrl = parsed.toString().replace(/\/+$/, '');
+    return parsed.toString().replace(/\/+$/, '');
   } catch {
-    throw new ConfigError(`PLANKA_URL is not a valid http(s) URL: "${plankaUrlRaw}"`);
+    throw new ConfigError(`${key} is not a valid http(s) URL: "${raw}"`);
   }
+}
+
+function readList(env: NodeJS.ProcessEnv, key: string): string[] {
+  return (readString(env, key) ?? '')
+    .split(',')
+    .map((item) => item.trim())
+    .filter(Boolean);
+}
+
+export function loadConfig(env: NodeJS.ProcessEnv = process.env): Config {
+  const plankaUrl = readUrl(env, 'PLANKA_URL');
+  if (!plankaUrl) {
+    throw new ConfigError('PLANKA_URL is required (e.g. https://todo.example.com)');
+  }
+  const plankaPublicUrl = readUrl(env, 'PLANKA_PUBLIC_URL') ?? plankaUrl;
+
+  const disabled = readList(env, 'MCP_DISABLED_TOOLS').map((n) => n.toLowerCase());
+  const unknown = disabled.filter((n) => !(TOOL_NAMES as readonly string[]).includes(n));
+  if (unknown.length) {
+    throw new ConfigError(
+      `MCP_DISABLED_TOOLS has unknown tool(s): ${unknown.join(', ')}. Valid: ${TOOL_NAMES.join(', ')}`,
+    );
+  }
+  const toolPolicy: ToolPolicy = {
+    readOnly: readBool(env, 'MCP_READ_ONLY'),
+    disabled: disabled as ToolName[],
+  };
 
   const apiKey = readString(env, 'PLANKA_API_KEY');
   const username = readString(env, 'PLANKA_USERNAME');
@@ -83,14 +120,13 @@ export function loadConfig(env: NodeJS.ProcessEnv = process.env): Config {
   let mcpPath = readString(env, 'MCP_PATH') ?? '/mcp';
   if (!mcpPath.startsWith('/')) mcpPath = `/${mcpPath}`;
 
-  const allowedHosts = (readString(env, 'MCP_ALLOWED_HOSTS') ?? '')
-    .split(',')
-    .map((h) => h.trim().toLowerCase())
-    .filter(Boolean);
+  const allowedHosts = readList(env, 'MCP_ALLOWED_HOSTS').map((h) => h.toLowerCase());
 
   return {
     plankaUrl,
+    plankaPublicUrl,
     plankaAuth: apiKey ? { apiKey } : { username, password },
+    toolPolicy,
     authToken,
     host: readString(env, 'HOST') ?? '127.0.0.1',
     port: readInt(env, 'PORT', 3333),

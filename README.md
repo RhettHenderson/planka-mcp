@@ -1,11 +1,14 @@
 # planka-mcp
 
 An [MCP](https://modelcontextprotocol.io) server for [Planka](https://planka.app) 2.x. It
-lets an AI assistant read your boards and create, move and update cards over HTTPS.
+lets Claude (claude.ai, the desktop and mobile apps, Claude Duet, Claude Code) read your boards
+and create, move and update cards over HTTPS.
 
 - Streamable HTTP transport, built on the MCP TypeScript SDK v2 (stateless, one server
   instance per request, also answers 2025-era clients).
-- Required bearer-token auth on the MCP endpoint, safe to put behind a Cloudflare Tunnel.
+- Bearer-token auth that matches the "API key" sign-in method of Claude's custom connectors.
+- Tool policy for unattended agents: read-only mode, or hide specific tools such as `delete_card`.
+- Audit log of every tool call (tool, outcome, duration, ids; never card text).
 - Talks to Planka with a per-user API key (`X-Api-Key`) or a username and password.
 - Written against the Planka **v2.2.0** API routes.
 
@@ -21,7 +24,7 @@ lets an AI assistant read your boards and create, move and update cards over HTT
 | `update_card` | Change title, description or due date (`null` clears), or mark the due date done. |
 | `move_card` | Move to another list, on the same board or another board. Top or bottom. |
 | `archive_card` | Move a card to its board's archive list (reversible). |
-| `delete_card` | Permanently delete a card (marked destructive). |
+| `delete_card` | Permanently delete a card (marked destructive; disabled in `.env.example`). |
 | `add_comment` | Comment on a card. |
 | `add_tasks` | Append checklist tasks to a card, creating the task list if needed. |
 | `update_task` | Rename a task or tick it off. |
@@ -31,69 +34,72 @@ lets an AI assistant read your boards and create, move and update cards over HTT
 
 Ids are Planka's numeric ids, passed as strings. Due dates take ISO 8601; a bare date such as
 `2026-12-24` is stored as noon UTC so it shows on that day in American and European timezones.
+Results over 100,000 characters are compacted, then truncated with a hint, to stay under
+Claude's ~150,000-character tool result limit.
 
-## Setup
+## Configuration
 
-Requires Node.js 22 or newer.
+Copy `.env.example` to `.env` and fill it in. The main settings:
+
+| Variable | Purpose |
+| --- | --- |
+| `PLANKA_URL` | Where the server calls the Planka API. Can be an internal address. |
+| `PLANKA_PUBLIC_URL` | Planka address used in links returned to Claude (defaults to `PLANKA_URL`). |
+| `PLANKA_API_KEY` | Planka API key. Only an admin can create one (Administration → Users → the user's menu). |
+| `MCP_AUTH_TOKEN` | Secret clients send as `Authorization: Bearer <token>`. 32+ characters, required. |
+| `MCP_ALLOWED_HOSTS` | Public hostname(s) of the tunnel. Other `Host` headers get 403. |
+| `MCP_READ_ONLY` | `true` hides every tool that changes Planka. |
+| `MCP_DISABLED_TOOLS` | Comma-separated tools to hide, e.g. `delete_card`. Unknown names stop startup. |
+
+Generate the token with:
+
+```powershell
+node -e "console.log(require('crypto').randomBytes(32).toString('base64url'))"
+```
+
+Consider a separate Planka user (for example `claude`) that is a member of only the boards it
+should touch, and use its API key. Its changes then show under its own name, and it cannot see
+your other boards.
+
+## Running
+
+Locally (Node.js 22 or newer):
 
 ```powershell
 npm install
-copy .env.example .env
-```
-
-Then fill in `.env`:
-
-1. **`PLANKA_URL`**: your Planka address, for example `https://todo.example.com`.
-2. **`PLANKA_API_KEY`**: in Planka 2.2 only an admin can create API keys
-   (Administration → Users → the user's menu → API key). Consider creating a separate Planka
-   user such as `claude`, adding it only to the boards it should touch, and using that user's key.
-   Its actions then show up under its own name, and it can't see other boards.
-   (`PLANKA_USERNAME` / `PLANKA_PASSWORD` also work, but not for accounts with TOTP enabled.)
-3. **`MCP_AUTH_TOKEN`**: a long random secret that MCP clients must send. Generate one with:
-
-   ```powershell
-   node -e "console.log(require('crypto').randomBytes(32).toString('base64url'))"
-   ```
-
-Run it:
-
-```powershell
 npm run build
 npm start
 ```
 
-Or, during development, `npm run dev` (reloads on change). The server logs its address, by default
-`http://127.0.0.1:3333/mcp`. `GET /healthz` answers without auth for uptime checks.
+`npm run dev` reloads on change. The server logs its address, by default
+`http://127.0.0.1:3333/mcp`, and the tool policy in force. `GET /healthz` answers without auth.
 
-### Docker
+With Docker, next to `cloudflared`: see [`docker-compose.yml`](docker-compose.yml). It joins
+cloudflared's Docker network, publishes no host port, and runs with a read-only filesystem and
+no Linux capabilities.
 
 ```powershell
-docker build -t planka-mcp .
-docker run -d --name planka-mcp --restart unless-stopped --env-file .env -e HOST=0.0.0.0 -p 3333:3333 planka-mcp
+docker compose up -d --build
+docker logs -f planka-mcp
 ```
 
-## Exposing it with a Cloudflare Tunnel
+## Exposing it to Claude
 
-Point a tunnel public hostname (for example `planka-mcp.example.com`) at
-`http://<host running planka-mcp>:3333`. Then:
+Claude's custom connectors (and so Claude Duet, which uses your account's connectors) reach MCP
+servers from Anthropic's cloud, over HTTPS on port 443. [docs/deploy.md](docs/deploy.md) walks
+through doing that securely with a Cloudflare Tunnel: no open router ports, the bearer token,
+a Host allow-list, and a Cloudflare firewall rule that only admits Anthropic's published IP
+ranges.
 
-- Set `MCP_ALLOWED_HOSTS=planka-mcp.example.com` so requests with any other `Host` header are refused.
-- Set `HOST=0.0.0.0` if `cloudflared` runs on a different machine or container; keep `127.0.0.1`
-  if it runs on the same host.
-- Optionally add a Cloudflare WAF rate-limit rule on the hostname. The bearer token is the only
-  thing guarding write access to your boards, so keep it secret and rotate it if it leaks.
-
-## Connecting a client
+Adding it in Claude: **Settings → Connectors → Add custom connector**, URL
+`https://<your hostname>/mcp`, sign-in method **API key**, Send as **Authorization: Bearer**,
+key = your `MCP_AUTH_TOKEN`.
 
 Claude Code:
 
 ```powershell
-claude mcp add --transport http planka https://planka-mcp.example.com/mcp --header "Authorization: Bearer <MCP_AUTH_TOKEN>"
+claude mcp add --transport http planka https://<your hostname>/mcp --header "Authorization: Bearer <MCP_AUTH_TOKEN>"
 ```
-
-Any MCP client that can send a custom `Authorization` header works the same way. Clients that only
-support OAuth for remote servers (such as claude.ai custom connectors) need an OAuth layer in front,
-which this server does not provide yet.
 
 ## Development
 
@@ -104,8 +110,9 @@ npm run build      # compile to dist/
 ```
 
 The end-to-end tests start the real HTTP server and drive it with the official MCP client SDK, so
-they cover auth, transport and every tool. They use a fake Planka (`test/fake-planka.ts`) that
-mimics the 2.2 routes, so run a quick manual check against a real instance after upgrading Planka.
+they cover auth, transport, the tool policy and every tool. They use a fake Planka
+(`test/fake-planka.ts`) that mimics the 2.2 routes, so run a quick manual check against a real
+instance after upgrading Planka.
 
 ### Layout
 
@@ -115,7 +122,8 @@ src/
   config.ts         environment variable parsing and validation
   http.ts           node:http server: /healthz, bearer auth, Host checks, MCP handler
   server.ts         McpServer factory (one instance per request)
-  tools.ts          tool definitions
+  tools.ts          tool definitions, tool policy, audit log, result size cap
+  tool-names.ts     the list of tool names
   planka/
     client.ts       Planka REST client (API key or login, error mapping)
     types.ts        Planka API object shapes
@@ -124,4 +132,6 @@ src/
 test/
   fake-planka.ts    in-memory Planka imitation
   *.test.ts         vitest suites
+docs/
+  deploy.md         secure exposure with a Cloudflare Tunnel
 ```

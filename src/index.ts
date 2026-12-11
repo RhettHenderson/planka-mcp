@@ -24,16 +24,20 @@ function main() {
 
   const server = createHttpServer({
     client,
-    baseUrl: config.plankaUrl,
+    baseUrl: config.plankaPublicUrl,
+    policy: config.toolPolicy,
     authToken: config.authToken,
     mcpPath: config.mcpPath,
     allowedHosts: config.allowedHosts,
   });
 
   server.listen(config.port, config.host, () => {
+    const { readOnly, disabled } = config.toolPolicy;
     console.error(
       `planka-mcp ${VERSION} listening on http://${config.host}:${config.port}${config.mcpPath} ` +
-        `(Planka: ${config.plankaUrl}, auth: ${config.authToken ? 'bearer token' : 'DISABLED'})`,
+        `(Planka: ${config.plankaUrl}, auth: ${config.authToken ? 'bearer token' : 'DISABLED'}, ` +
+        `tools: ${readOnly ? 'read-only' : 'read-write'}${disabled.length ? `, disabled: ${disabled.join(',')}` : ''}, ` +
+        `allowed hosts: ${config.allowedHosts.join(',') || 'any'})`,
     );
     if (!config.authToken) {
       console.error('WARNING: MCP_ALLOW_UNAUTHENTICATED is set. Do not expose this server publicly.');

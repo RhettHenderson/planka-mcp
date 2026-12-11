@@ -1,6 +1,7 @@
-import type { CallToolResult, McpServer } from '@modelcontextprotocol/server';
+import type { CallToolResult, McpServer, RegisteredTool } from '@modelcontextprotocol/server';
 import * as z from 'zod';
 
+import type { ToolPolicy } from './config.js';
 import type { PlankaClient } from './planka/client.js';
 import { appendPositions, positionFor, POSITION_GAP } from './planka/positions.js';
 import type { BoardIncluded, Id, Label, List } from './planka/types.js';
@@ -11,6 +12,10 @@ export interface ToolDeps {
   client: PlankaClient;
   /** Public Planka URL, used to build links to boards and cards. */
   baseUrl: string;
+  /** Which tools to expose. Defaults to all. */
+  policy?: ToolPolicy;
+  /** Audit log for tool calls. Defaults to stderr. */
+  log?: (message: string) => void;
 }
 
 // -----------------------------------------------------------------------------
@@ -21,14 +26,66 @@ export class ToolInputError extends Error {
   override name = 'ToolInputError';
 }
 
+/** Claude truncates tool results near 150k characters; stay well under. */
+export const MAX_RESULT_CHARS = 100_000;
+
+export function toText(result: unknown): string {
+  const text = JSON.stringify(result, null, 2);
+  if (text.length <= MAX_RESULT_CHARS) return text;
+  // Retry without indentation before cutting anything off.
+  const dense = JSON.stringify(result);
+  if (dense.length <= MAX_RESULT_CHARS) return dense;
+  return (
+    dense.slice(0, MAX_RESULT_CHARS) +
+    `\n\n[Result truncated at ${MAX_RESULT_CHARS} of ${dense.length} characters. ` +
+    'Narrow the request, for example get_card for one card or find_cards with a boardId.]'
+  );
+}
+
 async function run(fn: () => Promise<unknown>): Promise<CallToolResult> {
   try {
     const result = await fn();
-    return { content: [{ type: 'text', text: JSON.stringify(result, null, 2) }] };
+    return { content: [{ type: 'text', text: toText(result) }] };
   } catch (error) {
     const message = error instanceof Error ? error.message : String(error);
     return { isError: true, content: [{ type: 'text', text: message }] };
   }
+}
+
+/** Only ids are logged, never card text, so the audit log stays free of task contents. */
+function describeArgs(args: unknown): string {
+  if (!args || typeof args !== 'object') return '';
+  return Object.entries(args as Record<string, unknown>)
+    .filter(([key, value]) => /Id$/.test(key) && typeof value === 'string')
+    .map(([key, value]) => `${key}=${value as string}`)
+    .join(' ');
+}
+
+/**
+ * Wraps McpServer.registerTool so every tool gets the same policy filter and
+ * audit logging without repeating it in each definition.
+ */
+function policyServer(
+  server: McpServer,
+  policy: ToolPolicy,
+  log: (message: string) => void,
+): Pick<McpServer, 'registerTool'> {
+  const disabled = new Set<string>(policy.disabled);
+  const registerTool = (name: string, config: { annotations?: { readOnlyHint?: boolean } }, cb: Function) => {
+    const wrapped = async (...cbArgs: unknown[]) => {
+      const started = Date.now();
+      const result = (await cb(...cbArgs)) as CallToolResult;
+      const outcome = result.isError ? 'error' : 'ok';
+      const detail = result.isError ? ` error="${String((result.content[0] as { text?: string })?.text).slice(0, 200)}"` : '';
+      log(`[tool] ${name} ${outcome} ${Date.now() - started}ms ${describeArgs(cbArgs[0])}${detail}`.trimEnd());
+      return result;
+    };
+    const tool = (server.registerTool as Function).call(server, name, config, wrapped) as RegisteredTool;
+    const readOnly = config.annotations?.readOnlyHint === true;
+    if (disabled.has(name) || (policy.readOnly && !readOnly)) tool.remove();
+    return tool;
+  };
+  return { registerTool: registerTool as unknown as McpServer['registerTool'] };
 }
 
 const id = (what: string) =>
@@ -101,7 +158,14 @@ function cardPositionsInList(included: BoardIncluded, listId: Id, excludeCardId?
 // Tool registration
 // -----------------------------------------------------------------------------
 
-export function registerTools(server: McpServer, { client, baseUrl }: ToolDeps): void {
+export function registerTools(mcpServer: McpServer, deps: ToolDeps): void {
+  const { client, baseUrl } = deps;
+  const server = policyServer(
+    mcpServer,
+    deps.policy ?? { readOnly: false, disabled: [] },
+    deps.log ?? ((m) => console.error(m)),
+  );
+
   // ---- Read tools ----------------------------------------------------------
 
   server.registerTool(

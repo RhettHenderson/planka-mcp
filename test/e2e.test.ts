@@ -6,6 +6,7 @@ import { afterAll, beforeAll, beforeEach, describe, expect, it } from 'vitest';
 
 import { createHttpServer } from '../src/http.js';
 import { PlankaClient } from '../src/planka/client.js';
+import { TOOL_NAMES } from '../src/tool-names.js';
 import { API_KEY, startFakePlanka, type FakePlanka } from './fake-planka.js';
 
 const TOKEN = 'test-token-0123456789-abcdefghijklmnop';
@@ -14,6 +15,7 @@ let planka: FakePlanka;
 let http: Server;
 let baseUrl: string;
 let client: Client;
+const logs: string[] = [];
 
 async function connect(token?: string) {
   const c = new Client({ name: 'planka-mcp-test', version: '0.0.0' });
@@ -39,7 +41,7 @@ beforeAll(async () => {
     authToken: TOKEN,
     mcpPath: '/mcp',
     allowedHosts: [],
-    log: () => {},
+    log: (line) => logs.push(line),
   });
   await new Promise<void>((resolve) => http.listen(0, '127.0.0.1', resolve));
   baseUrl = `http://127.0.0.1:${(http.address() as AddressInfo).port}`;
@@ -108,25 +110,7 @@ describe('HTTP endpoint', () => {
 describe('MCP tools', () => {
   it('lists the expected tools', async () => {
     const { tools } = await client.listTools();
-    expect(tools.map((t) => t.name).sort()).toEqual(
-      [
-        'add_comment',
-        'add_tasks',
-        'archive_card',
-        'create_card',
-        'create_label',
-        'create_list',
-        'delete_card',
-        'find_cards',
-        'get_board',
-        'get_card',
-        'list_projects',
-        'move_card',
-        'set_card_labels',
-        'update_card',
-        'update_task',
-      ].sort(),
-    );
+    expect(tools.map((t) => t.name).sort()).toEqual([...TOOL_NAMES].sort());
     expect(tools.find((t) => t.name === 'delete_card')?.annotations?.destructiveHint).toBe(true);
   });
 

@@ -67,7 +67,23 @@ describe('loadConfig', () => {
       port: 3333,
       mcpPath: '/mcp',
       allowedHosts: [],
+      plankaPublicUrl: 'https://todo.example.com',
+      toolPolicy: { readOnly: false, disabled: [] },
     });
+  });
+
+  it('uses PLANKA_PUBLIC_URL for links when set', () => {
+    const config = loadConfig({ ...base, PLANKA_URL: 'http://172.16.0.5:3000', PLANKA_PUBLIC_URL: 'https://todo.example.com/' });
+    expect(config.plankaUrl).toBe('http://172.16.0.5:3000');
+    expect(config.plankaPublicUrl).toBe('https://todo.example.com');
+  });
+
+  it('parses the tool policy and rejects unknown tool names', () => {
+    expect(loadConfig({ ...base, MCP_READ_ONLY: 'true', MCP_DISABLED_TOOLS: 'Delete_Card, archive_card' }).toolPolicy).toEqual({
+      readOnly: true,
+      disabled: ['delete_card', 'archive_card'],
+    });
+    expect(() => loadConfig({ ...base, MCP_DISABLED_TOOLS: 'delete_cards' })).toThrow(/unknown tool\(s\): delete_cards/);
   });
 
   it('requires an MCP auth token unless explicitly disabled', () => {

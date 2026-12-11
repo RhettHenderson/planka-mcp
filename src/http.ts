@@ -34,7 +34,12 @@ function sendJson(res: ServerResponse, status: number, body: unknown, headers: R
 
 export function createHttpServer(options: HttpServerOptions): Server {
   const log = options.log ?? ((m: string) => console.error(m));
-  const deps: ToolDeps = { client: options.client, baseUrl: options.baseUrl };
+  const deps: ToolDeps = {
+    client: options.client,
+    baseUrl: options.baseUrl,
+    policy: options.policy,
+    log,
+  };
 
   const mcpHandler = createMcpHandler(() => createMcpServer(deps), {
     onerror: (error) => log(`[mcp] ${error.message}`),
